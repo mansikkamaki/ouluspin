@@ -4089,8 +4089,20 @@ class Rotation:
             self.beta = 0.0
             self.alpha = atan2(R21,R11)
             self.gamma = 0.0
+        elif abs(R33 + 1.0) < 1.0e-6:
+            # For beta = pi only the difference alpha - gamma is determined
+            # (R11 = -cos(alpha - gamma), R21 = -sin(alpha - gamma)), and it
+            # is assigned entirely to alpha. Without this branch the angles
+            # alpha and gamma would be read from the vanishing elements R13,
+            # R23, R31 and R32 and the matrix would not be reproduced.
+            self.beta = pi
+            self.alpha = atan2(-R21,-R11)
+            self.gamma = 0.0
         else:
-            self.beta = acos(R33)
+            # The direction cosine of a matrix built from an eigenvector
+            # decomposition can exceed one in magnitude by rounding, which
+            # would be a domain error for acos; it is clipped to [-1,1].
+            self.beta = acos(max(-1.0,min(1.0,R33)))
             self.alpha = atan2(R23,R13)
             self.gamma = atan2(R32,-R31)
 
@@ -4288,6 +4300,16 @@ class Rotation:
         check('Euler angles of a rotation about z by pi',
               (abs(abs(rotation_z_pi.alpha) - pi) < 1.0e-6) and
               (abs(rotation_z_pi.beta) < 1.0e-6))
+
+        # The product R_z(pi/2) R_y(pi) exercises the beta = pi branch, in
+        # which only alpha - gamma is determined; without the branch the
+        # angles are read from vanishing matrix elements and the
+        # constructor rejects the matrix as not reproduced by its angles.
+        rotation_y_pi = cls(np.array([[0.0,-1.0,0.0],[-1.0,0.0,0.0],[0.0,0.0,-1.0]]))
+        check('Euler angles of R_z(a) R_y(pi) reproduce the matrix',
+              (abs(rotation_y_pi.beta - pi) < 1.0e-6) and
+              np.allclose(rotation_y_pi.rotation_matrix,
+                          [[0.0,-1.0,0.0],[-1.0,0.0,0.0],[0.0,0.0,-1.0]]))
 
         check('string representation renders', len(str(rotation)) > 0)
 

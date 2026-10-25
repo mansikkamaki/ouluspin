@@ -16,9 +16,12 @@ Scripts:
 - `one_site_crystal_field.py` — extract the crystal-field Hamiltonian of a
   single J = 15/2 multiplet (e.g. a Dy(III) complex) from an ORCA aniso
   file and decompose it into irreducible tensor operators.
-- `two_site_crystal_field.py` — decompose the Hamiltonian of a coupled
-  two-site system (S = 15/2 and S = 1/2) into the crystal fields of the
-  individual sites and the intersite exchange operator.
+- `two_site_crystal_field.py` — map the lowest states of a coupled
+  two-site system (S = 15/2 and S = 1/2) onto the product pseudospin basis
+  with the mapping from the Lie algebra of the magnetic moment, and
+  decompose the Hamiltonian into the crystal fields of the individual
+  sites and the intersite exchange operator. The diagnostics of the
+  mapping are printed with the result.
 - `average_crystal_field.py` — average the crystal fields of two
   OpenMolcas / SINGLE_ANISO calculations (one electron removed / added)
   after rotation into a common magnetic frame, and analyze the resulting

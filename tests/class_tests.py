@@ -33,6 +33,7 @@ from ouluspin import result_table
 from ouluspin import result_plot
 from ouluspin import tensors
 from ouluspin import pseudospin_operators
+from ouluspin import pseudospin_mapping
 from ouluspin import properties
 from ouluspin import integration
 from ouluspin import data_tables
@@ -61,6 +62,7 @@ def main():
         pseudospin_operators.PseudoSpinVectorOperator,
         pseudospin_operators.GeneralOperatorMatrix,
         pseudospin_operators.GeneralVectorOperatorMatrix,
+        pseudospin_mapping.PseudoSpinMapping,
         integration.SimpleGrid,
         integration.LebedevLaikovGrid,
         integration.ZCWGrid,

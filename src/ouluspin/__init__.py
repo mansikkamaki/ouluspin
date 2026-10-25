@@ -19,6 +19,9 @@ Subpackages and modules
                            Cartesian tensors, rotations).
     pseudospin_operators   Pseudospin bases and operators constructed from
                            the tensor structures.
+    pseudospin_mapping     Mapping of an ab initio manifold onto a product
+                           pseudospin basis from the Lie algebra of the
+                           magnetic moment.
     properties             Magnetic properties calculated from the operators
                            (magnetization, susceptibility, transition
                            moments, g-tensors).
@@ -41,13 +44,14 @@ the compiled extension; an informative error is raised only when a routine
 that needs it is actually called.
 """
 
-__version__ = "1.6.0"
+__version__ = "2.0.0"
 
 from ouluspin import units
 from ouluspin import result_table
 from ouluspin import result_plot
 from ouluspin import tensors
 from ouluspin import pseudospin_operators
+from ouluspin import pseudospin_mapping
 from ouluspin import properties
 from ouluspin import integration
 from ouluspin import qc
@@ -70,6 +74,7 @@ from ouluspin.pseudospin_operators import (
     GeneralOperatorMatrix,
     GeneralVectorOperatorMatrix,
 )
+from ouluspin.pseudospin_mapping import PseudoSpinMapping
 from ouluspin.properties import (
     IsothermalStaticMagnetization,
     StaticMagneticSusceptibility,
@@ -100,6 +105,7 @@ __all__ = [
     "result_plot",
     "tensors",
     "pseudospin_operators",
+    "pseudospin_mapping",
     "properties",
     "integration",
     "qc",
@@ -121,6 +127,8 @@ __all__ = [
     "PseudoSpinVectorOperator",
     "GeneralOperatorMatrix",
     "GeneralVectorOperatorMatrix",
+    # Pseudospin mapping.
+    "PseudoSpinMapping",
     # Properties.
     "IsothermalStaticMagnetization",
     "StaticMagneticSusceptibility",
