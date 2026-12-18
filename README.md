@@ -14,7 +14,7 @@ public class carries a detailed docstring documenting its constructor
 arguments, attributes and methods; the docstrings are the authoritative
 reference for the individual classes.
 
-The current version is **2.0.0**; see [Versioning](#versioning).
+The current version is **3.0.0**; see [Versioning](#versioning).
 
 ## Contents
 
@@ -946,9 +946,7 @@ directly as tensors of `ouluspin.tensors`.
 
 Everything a reader returns is expressed in the input axis frame, i.e. in
 the coordinate frame of the ab initio calculation, which is what the
-`frame` labels of the library refer to. The single exception is a Kuiva
-pseudospin file written in a quantization-axis frame, which says so in its
-header and carries the rotation that was applied to it.
+`frame` labels of the library refer to.
 
 - **`orca.OrcaAnisoFile`** — reads operator matrices from a `.anisofile`
   produced by an ORCA calculation: `hamiltonian()` returns the matrix of
@@ -959,29 +957,27 @@ header and carries the rotation that was applied to it.
   units of the Bohr magneton), and
   `spin()` the three components of the spin. This is the reader the
   examples use.
-- **`kuiva.KuivaPseudospinFile`** — reads a pseudospin file (`.psd`)
-  produced by a Kuiva calculation. Unlike the readers above, a Kuiva file
-  identifies its matrices with a specific pseudospin product basis: it
-  carries the pseudospin of every site, the ordered
-  |*S*<sub>0</sub>,*M*<sub>0</sub>⟩ ⊗ |*S*<sub>1</sub>,*M*<sub>1</sub>⟩ ⊗ …
-  listing of the basis states, the effective Hamiltonian and the three
-  Cartesian components of the magnetic moment over that basis, and the
-  unitary that maps the ab initio states to it. The listing is stored in
-  exactly the order in which `PseudoSpinBasis` constructs the basis, and
-  the reader verifies this upon initiation, so that the matrices can be
-  used with the pseudospin machinery directly and without a reordering of
-  the states. `hamiltonian()` returns the effective Hamiltonian over the
-  product basis (which, unlike the one of a `.anisofile`, is **not**
-  diagonal), `energies()` and `relative_energies()` its eigenvalues,
-  `magnetic_moment()` the three Cartesian components of the magnetic
-  moment, `unitary()` the transformation into the ab initio states,
-  `pseudospin_basis()` the basis as a `PseudoSpinBasis`,
-  `site_moment(site)` the magnetic moment of a single site projected onto
-  the local states of that site, and `common_axis()` the axis along which
-  the states of the sites are labelled by *M* when the sites share one.
-  The phases of the states are arbitrary, as the file canonicalizes none of
-  them, so the time-reversal-proper phase fixing of the library is applied
-  to these matrices in the same way as to those of any other reader.
+- **`kuiva.KuivaPseudospinFile`** — reads the pseudospin mapping data
+  (`.psd`, format 2) written by a Kuiva calculation. Like a `.anisofile` it
+  carries the ab initio states — `hamiltonian()` is the diagonal matrix of
+  their energies, `energies()` and `relative_energies()` the energies,
+  `magnetic_moment()` the three Cartesian components of the moment over
+  the states — and beyond it what only the wavefunction knows:
+  `factorization()`, the matrix *F*<sub>*ip*</sub> = ⟨*i*|*p*⟩ of the states
+  over the product of the local multiplet spaces of the sites (site 0
+  slowest, each local space in an arbitrary basis that is **not** labelled
+  by *M*), `site_moment(site)` the local moment of a site in that basis,
+  and, from Kuiva's CI route, `time_reversal_matrix()` and
+  `site_time_reversal(site)`, the unitary parts of the time-reversal
+  operator of the states and of each site. `site_factorization()` returns
+  all of it as a `SiteFactorization`, ready for `PseudoSpinMapping`. The
+  header records the route (`'network'`, whose factorization is exact, or
+  `'ci'`, whose factorization is approximate with its weight listed), the
+  measured precision of the moment (`moment_precision`) and the gap to the
+  next state of the calculation (`boundary_gap_cm`), and `site_list` the
+  label, electron count, Kramers parity and the quality measures of every
+  site. Phases are arbitrary and nothing is canonicalized; a file of any
+  other format version is refused.
 - **`molcas.OpenMolcasCalculation`** — reads SINGLE_ANISO data from an
   OpenMolcas output file.
 - **`orca.OrcaCalculation`** — reads data from an ORCA output file.
@@ -1106,18 +1102,18 @@ header and carries the rotation that was applied to it.
   and `from_aniso_data_old(...)` from a single ORCA `.anisofile` (with the
   two mappings above), `from_average_aniso_data(...)` from the average of
   the crystal fields of two of them (each mapped with `from_aniso_data`),
-  and `from_kuiva_data(filename, units)` from a Kuiva pseudospin file. The
-  last one takes from the file everything the class otherwise determines
-  for itself — the pseudospin basis (so no pseudospin argument is given),
-  the transformation into it (so the states are neither mapped nor
-  projected) and the quantization axis, which is the axis the states of
-  the file are labelled by *M* along. The Cartesian components of the magnetic moment are rotated into
-  the frame of that axis and the tensors are labelled `'quantization axis
-  frame'`; a multi-site file whose sites are labelled along different axes
-  is refused, as decomposing it would mix tensors written in different
-  quantization frames. The phases of the states, arbitrary in the file, are
-  corrected and the behaviour of the operators under time reversal is
-  checked exactly as for a system built by the constructor. The example
+  and `from_kuiva_data(filename, units)` from a Kuiva pseudospin file.
+  The last one maps the states of the file with the algebra of the moment
+  as `from_operator_matrices` does, and hands the site factorization, the
+  local moments and the time reversal of the file to `PseudoSpinMapping`
+  (`from_operator_matrices` takes the same three as the arguments
+  `site_factorization`, `site_information` and `time_reversal_matrix`).
+  The factorization resolves what the moment cannot — equivalent sites
+  with identical g-tensors, exactly axial sites, competing maxima of the
+  linearity functional — and fixes which pseudospin is which physical
+  site; `site_information` (`'resolve'` by default, `'factorization'` or
+  `'none'`) says how much it decides. The precision of the mapping is
+  taken from the file unless given. The example
   `examples/two_site_crystal_field.py` shows the mapping of a two-site
   system with `from_aniso_data`.
 
@@ -1218,14 +1214,12 @@ Complete runnable scripts are in the [`examples/`](examples/) folder
   from which `IonData` gives the pseudospin and the free-ion values the
   plots are compared with.
 - `kuiva_analysis.py` — the same analysis of a single spin site read from a
-  Kuiva pseudospin file (`.psd`). The pseudospin, the ordering of the
-  states and the quantization axis come from the file, so no pseudospin
-  argument and no reordering of the states is needed, and the script
-  reports both the quantization axis of the file and the magnetic axis of
-  the ground doublet. The name of the ion is an optional second argument
-  and is used only for the reference lines of the plots and for the label
-  of the axis file
-  (`ouluspin-python kuiva_analysis.py ticl3_ground.psd 'Ti(III)'`).
+  Kuiva pseudospin file (`.psd`). The pseudospin comes from the file and
+  the states are mapped with its site factorization, so no pseudospin
+  argument and no reordering of the states is needed. The name of the ion
+  is an optional second argument and is used only for the reference lines
+  of the plots and for the label of the axis file
+  (`ouluspin-python kuiva_analysis.py ticl3_ci.psd 'Ti(III)'`).
 
 ## Tests
 
@@ -1248,7 +1242,7 @@ The version of the library is read from the package:
 
 ```python
 import ouluspin
-ouluspin.__version__        # '2.0.0'
+ouluspin.__version__        # '3.0.0'
 ```
 
 The numbering is [semantic versioning](https://semver.org), i.e.

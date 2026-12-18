@@ -6,25 +6,21 @@
 performs on an ORCA aniso datafile, and report them as tables, as plots and
 as a document.
 
-A Kuiva pseudospin file (a .psd file) differs from an aniso datafile in
-that it has already identified its matrices with a pseudospin basis: it
-carries the pseudospin of every site, the ordered listing of the basis
-states, the effective Hamiltonian and the Cartesian components of the
-magnetic moment over that basis, and the unitary that maps the ab initio
-states to it. The analysis is therefore the same as in aniso_analysis.py
-but the setting up of the system is shorter, as three things that have to
-be decided for an aniso datafile are read off the file instead:
+A Kuiva pseudospin file (a .psd file) carries what an aniso datafile
+carries -- the energies of the ab initio states and the magnetic moment
+over them -- and in addition what only the wavefunction knows: the
+factorization of the states over the local multiplet spaces of the
+magnetic sites, the local moments of the sites and, from Kuiva's CI route,
+the time-reversal operator. The analysis is therefore the same as in
+aniso_analysis.py, but the setting up of the system is shorter:
 
-  - the pseudospin of the multiplet, which is not given as an argument;
-  - the ordering of the states, which needs no reorder_list, as the file
-    lists its basis states in the order the library constructs them;
-  - the quantization axis, which is the axis the states of the file are
-    labelled by the projection M along, and not the principal magnetic axis
-    of the ground doublet that the class determines for itself when it
-    projects an aniso datafile. The two axes are the same one whenever the
-    file was written with the states labelled along the magnetic axis of
-    the ion, which is what Kuiva does by default; the script prints both,
-    so that the choice can be seen.
+  - the pseudospin of every site is the dimension of its local space in
+    the file, so no pseudospin is given as an argument;
+  - the states are mapped onto the pseudospin basis by PseudoSpinMapping
+    with the site factorization of the file, so no reorder_list is needed
+    and the phases of the basis come out standard under time reversal;
+  - the quantization axis is the principal magnetic axis of the ground
+    doublet, as for an aniso datafile.
 
 This script treats a model of a single spin site, which is what a local
 multiplet of one magnetic ion gives. A file of several sites is refused,
@@ -93,10 +89,11 @@ holds a single transition. The analysis is worth reading for a model of a
 larger multiplet; nothing in the script assumes one.
 
 The phases of the states of a Kuiva file are arbitrary, as the file
-canonicalizes none of them. They are corrected by the class method that
-builds the system, which then checks that the operators behave properly
-under time reversal and warns when they do not; a warning of that kind
-means that the results below are not to be trusted.
+canonicalizes none of them; the mapping does not depend on them. The
+mapping reports how far the time reversal of the pseudospin basis is from
+the standard one when the file carries the time-reversal operator, and
+warns when it is not; a warning of that kind means that the results below
+are not to be trusted.
 
 The powder integration of the magnetic properties is what the calculation
 costs: the Hamiltonian is diagonalized once per grid point and per field
@@ -194,9 +191,10 @@ if __name__ == '__main__':
 
     # The file itself. Reading it here is not needed for the analysis, as
     # the class method below reads it again, but the summary of the file
-    # states what the model is: how many sites it has, what their
-    # pseudospins are and in which coordinate frame its operators are
-    # written.
+    # states what the model is: which Kuiva route wrote it, how many sites
+    # it has, what their dimensions are, how much of the manifold the
+    # product of the site spaces holds and whether time reversal is
+    # included.
     pseudospin_file = ouluspin.KuivaPseudospinFile(filename,units)
     print(pseudospin_file)
 
@@ -214,11 +212,13 @@ if __name__ == '__main__':
         ion_data = ouluspin.IonData(ion)
         print(ion_data)
 
-    # Turn the Kuiva model into a pseudospin system. The basis, the
-    # transformation into it and the quantization axis all come from the
+    # Turn the Kuiva data into a pseudospin system. The pseudospin comes
+    # from the file and the mapping uses the site factorization of the
     # file, so neither a pseudospin nor a reorder_list is given here.
     system = ouluspin.AbInitioElectronExchangeSystem\
                      .from_kuiva_data(filename,units)
+
+    print(system.mapping.summary_table())
 
     pseudospin = system.basis.pseudospin_list[0]
 
@@ -369,25 +369,14 @@ if __name__ == '__main__':
 
         print("Plots written in the " + image_format + " format.")
 
-    # The two axes of the system, as unit vectors in the input axis frame of
-    # the ab initio calculation. The quantization axis is the z axis of the
-    # frame the pseudospin operators are written in, which for a model read
-    # from a Kuiva file is the axis the states of the file are labelled
-    # along; the magnetic axis of the ground doublet is evaluated from the
-    # operators themselves. The two are the same axis when the file was
-    # written with the states labelled along the magnetic axis of the ion,
-    # and the angle between them says how far from that the file is.
-    axis                  = system.quantization_axis()
-    ground_doublet_axis   = system.ground_doublet_magnetic_axis()
-    axis_angle            = np.degrees(np.arccos(
-        min(1.0,abs(float(np.dot(axis,ground_doublet_axis))))))
+    # The quantization axis of the system, i.e. the principal magnetic axis
+    # of the ground doublet, as a unit vector in the input axis frame of the
+    # ab initio calculation.
+    axis = system.quantization_axis()
 
     print()
-    print("    Quantization axis (the labelling axis of the file):")
+    print("    Quantization axis (the principal magnetic axis of the ground doublet):")
     print("      {0:12.8f} {1:12.8f} {2:12.8f}".format(*axis))
-    print("    Principal magnetic axis of the ground doublet:")
-    print("      {0:12.8f} {1:12.8f} {2:12.8f}".format(*ground_doublet_axis))
-    print("    Angle between the two axes: {0:8.3f} degrees".format(axis_angle))
     print()
 
     # The quantization axis is written into a small file of its own, in the

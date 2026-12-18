@@ -1512,21 +1512,24 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
     reorder_list : list of int
         The order of the eigenstates of mu_z the pseudospin states were
         taken in by the constructor (see the optional argument). For a
-        system built by the algebraic mapping or from a Kuiva file the
-        states are not reordered and the attribute is the identity order.
+        system built by the algebraic mapping the states are not reordered
+        and the attribute is the identity order.
     mapping : PseudoSpinMapping or None
         The PseudoSpinMapping instance that mapped the ab initio states
         onto the pseudospin basis, in the common frame of the system,
         carrying the pseudospin operators, the local g-tensors and axes
         and the diagnostics of the mapping (see its documentation and its
-        tables). None for a system built by the constructor or from a
-        Kuiva file.
+        tables). None for a system built by the constructor.
     mapping_method : str
         How the pseudospin basis was defined: 'moment algebra' for the
         mapping from the Lie algebra of the moment (from_operator_matrices,
-        from_aniso_data, from_average_aniso_data), 'mu_z prescription' for
-        the constructor and from_aniso_data_old, and 'kuiva file' for
-        from_kuiva_data.
+        from_aniso_data, from_average_aniso_data), 'moment algebra with
+        site factorization' when a site factorization was given to the
+        mapping (from_kuiva_data, or from_operator_matrices with the
+        site_factorization argument), 'site factorization' when the
+        factorization alone decided the basis (site_information=
+        'factorization'), and 'mu_z prescription' for the constructor and
+        from_aniso_data_old.
     R : array of real64
         A 3 by 3 rotation matrix defining the transformation from the
         input coordinate system to a system where the quantization
@@ -1556,10 +1559,7 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
         'user-defined axis frame' when an explicit R was passed,
         'site <i> principal magnetic axis frame' when the frame was taken
         from the principal axes of the g-tensor of site i (the
-        quantization_site argument of the algebraic mapping), and
-        'quantization axis frame' for a system built by from_kuiva_data,
-        whose quantization axis is the axis the states of the file are
-        labelled by M along.
+        quantization_site argument of the algebraic mapping).
     print_output : boolean
         Whether to print output.
     n_basis : int
@@ -1602,8 +1602,8 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
     base class for their documentation. With no explicit R given to the
     constructor the quantization axis is the principal magnetic axis of the
     ground doublet, so quantization_axis and ground_doublet_magnetic_axis
-    then return the same vector; with an explicit R, and for a system built
-    by from_kuiva_data, they differ.
+    then return the same vector; with an explicit R or a quantization site
+    they differ.
 
     Class methods
     -------------
@@ -1634,13 +1634,12 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
         principal magnetic frame of its own ground doublet. Each datafile
         is mapped with from_aniso_data.
     from_kuiva_data(filename,units,...)
-        Construct the system from a pseudospin file (a .psd file) written by
-        a Kuiva calculation. The pseudospin basis, the transformation into
-        it and the quantization axis all come from the file, so no
-        pseudospin structure is given as an argument and neither the mu_z
-        diagonalization nor the reordering of the states of the constructor
-        is carried out; only the phase correction and the check of the
-        behavior under time reversal are.
+        Construct the system from the pseudospin mapping data (a .psd file)
+        written by a Kuiva calculation: the states and their moment are
+        mapped by the algebra of the moment as in from_operator_matrices,
+        with the site factorization, the local moments and the time
+        reversal of the file given to the mapping, which resolves the cases
+        the moment alone cannot and fixes which pseudospin is which site.
     run_tests(print_output=True) : boolean
         Initiate the class and run a set of internal tests. Return True if all
         tests passed.
@@ -1670,11 +1669,6 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
         Normalize a vector representing an axis to unit
         length and giving it the sign convention of the library, i.e.
         making the first component that is not numerically zero positive.
-    __quantization_frame_rotation(axis) : array of float64
-        Return the rotation matrix into a coordinate frame whose z axis lies
-        along the axis given as an argument. Used by from_kuiva_data, where
-        the quantization axis is fixed by the file instead of being
-        determined from the ground doublet.
     __calculate_reorder_matrix() : array of float64
         Calculate and return an orthogonal matrix based on the reorder_list
         attribute that can be used to reorder the states.
@@ -1705,8 +1699,7 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
         Correct the arbitrary phases of the pseudospin basis states and
         check the behavior of the resulting operators under time reversal,
         warning when the behavior is not the correct one. This is the last
-        step of the construction and is shared by the constructor and the
-        from_kuiva_data class method.
+        step of the construction by the constructor.
     """
     
     def __error(self, message):
@@ -1844,50 +1837,6 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
             R[0,:] = -R[0,:]
 
         return R
-
-
-    @classmethod
-    def __quantization_frame_rotation(cls, axis):
-        """Return the rotation matrix into a coordinate frame whose z axis
-        lies along the axis given as an argument, i.e. the matrix R for
-        which R*axis = (0,0,1).
-
-        The rotation is used by from_kuiva_data, where the quantization axis
-        is not determined from the ground doublet but is fixed beforehand:
-        the states of a Kuiva pseudospin file are labelled by the projection
-        M along an axis recorded in the file, and the pseudospin operators
-        of the library are written with that axis as the z axis.
-
-        Only the z axis of the frame is fixed by this requirement. The x and
-        y axes are completed into a right-handed triad in an arbitrary way,
-        which is legitimate: turning them about z is a rotation of the
-        transverse components of the operators that is compensated by the
-        phases of the basis states, and the phases are arbitrary to begin
-        with and are fixed afterwards by __correct_phases. The construction
-        returns the identity matrix for an axis that already is the z axis.
-        """
-        axis = np.array(axis, dtype=np.float64)
-        norm = la.norm(axis)
-
-        if norm <= 0.0:
-            instance = cls.__new__(cls)
-            instance.__error("The quantization axis given for the construction of the\n"
-                             "coordinate frame is a vector of zero length.")
-
-        z_axis = axis/norm
-
-        # A vector that is not parallel to the axis, from which the
-        # transverse axes are built by orthogonalization.
-        if abs(z_axis[0]) < 0.9:
-            reference_vector = np.array([1.0,0.0,0.0], dtype=np.float64)
-        else:
-            reference_vector = np.array([0.0,1.0,0.0], dtype=np.float64)
-
-        x_axis = reference_vector - np.dot(reference_vector,z_axis)*z_axis
-        x_axis = x_axis/la.norm(x_axis)
-        y_axis = np.cross(z_axis,x_axis)
-
-        return np.array([x_axis,y_axis,z_axis], dtype=np.float64)
 
 
     def __calculate_reorder_matrix(self):
@@ -2104,13 +2053,9 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
         warning when the behavior is not the correct one.
 
         This is the last step of the construction of the pseudospin
-        operators and is shared by the class constructor and the
-        from_kuiva_data class method. The two build the pseudospin operator
-        matrices in different ways -- the constructor by diagonalizing the
-        mu_z component of the magnetic moment itself, the class method by
-        taking the basis and the transformation into it from the file it
-        reads -- but the phases of the basis states are arbitrary in both
-        cases and are fixed in the same way.
+        operators by the class constructor, which diagonalizes the mu_z
+        component of the magnetic moment and leaves the phases of the basis
+        states arbitrary.
         """
         self.__correct_phases()
 
@@ -2353,6 +2298,9 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
                                quantization_site=None,
                                precision=1.0e-12,
                                n_starts=40,
+                               site_factorization=None,
+                               site_information='resolve',
+                               time_reversal_matrix=None,
                                print_output=False):
         """Construct the system from the operator matrices with the mapping
         from the Lie algebra of the magnetic moment.
@@ -2424,10 +2372,29 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
         n_starts : int
             The number of random starting points of the variational
             mapping, passed on to PseudoSpinMapping. Default is 40.
+        site_factorization : SiteFactorization or None
+            The factorization of the manifold over the physical sites,
+            passed on to PseudoSpinMapping (see its documentation); its
+            states are the lowest n_states eigenstates and its local moments
+            must be in the unit of the moment matrices. It fixes the
+            pseudospin structure and the order of the sites. Default is
+            None.
+        site_information : str
+            How much the site factorization decides, 'resolve',
+            'factorization' or 'none', passed on to PseudoSpinMapping.
+            Default is 'resolve'.
+        time_reversal_matrix : array of complex128 or None
+            The unitary part of the time-reversal operator over the lowest
+            n_states eigenstates, passed on to PseudoSpinMapping. Default is
+            None.
         print_output : boolean
             Whether to print output. The default is False.
         """
         instance = cls.__new__(cls)
+
+        if pseudospin is None and site_factorization is not None \
+           and site_information != 'none':
+            pseudospin = [d - 1 for d in site_factorization.dimension_list]
 
         if pseudospin is None:
             if n_states is None:
@@ -2465,6 +2432,9 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
                                                        bohr_magneton=units.mu_B,
                                                        precision=precision,
                                                        n_starts=n_starts,
+                                                       site_factorization=site_factorization,
+                                                       site_information=site_information,
+                                                       time_reversal_matrix=time_reversal_matrix,
                                                        print_output=print_output)
 
         kramers = cls.kramers_system_from_basis(mapping.basis)
@@ -2508,7 +2478,12 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
         # The states are mapped by the algebra, not reordered.
         system.reorder_list   = list(range(0,system.n_basis))
         system.mapping        = mapping
-        system.mapping_method = 'moment algebra'
+        if mapping.method == 'factorization':
+            system.mapping_method = 'site factorization'
+        elif mapping.site_factorization_in_use:
+            system.mapping_method = 'moment algebra with site factorization'
+        else:
+            system.mapping_method = 'moment algebra'
 
         system.pseudospin_hamiltonian_matrix     = mapping.transform(hamiltonian_matrix)
         system.pseudospin_magnetic_moment_matrix = [np.array(matrix, dtype=np.complex128)
@@ -2860,52 +2835,41 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
 
     @classmethod
     def from_kuiva_data(cls, filename, units,
+                        site_information='resolve',
+                        R=None,
+                        quantization_site=None,
+                        precision=None,
+                        n_starts=40,
                         include_bohr_magneton=True,
                         print_output=False):
-        """Construct the system from a pseudospin file (a .psd file) written
-        by a Kuiva calculation.
+        """Construct the system from the pseudospin mapping data (a .psd
+        file) written by a Kuiva calculation.
 
-        A Kuiva pseudospin file differs from a SINGLE_ANISO datafile in that
-        it has already identified its matrices with a pseudospin product
-        basis: it carries the pseudospin of every site, the ordered listing
-        of the basis states, the effective Hamiltonian and the Cartesian
-        components of the magnetic moment OVER THAT BASIS, and the unitary
-        that maps the ab initio states to it. Everything the constructor of
-        this class determines for itself therefore comes from the file
-        instead:
+        A Kuiva file carries the ab initio states of the manifold (their
+        energies and the magnetic moment over them) and, beyond what a
+        SINGLE_ANISO datafile carries, the information only the wavefunction
+        has: the factorization of the states over the local multiplet spaces
+        of the magnetic sites, the local moments of the sites and, where
+        Kuiva builds it, the time-reversal operator (see
+        KuivaPseudospinFile). The states are mapped onto the pseudospin
+        basis by the algebra of the moment exactly as in
+        from_operator_matrices, with the factorization given to
+        PseudoSpinMapping, which then
 
-          - the pseudospin basis is the one of the file (the reader checks
-            that its listing is exactly the ordering of PseudoSpinBasis, so
-            the states need no reordering and the reorder_list of the
-            constructor has no counterpart here);
-          - the transformation into the pseudospin basis is the one of the
-            file, so the mu_z component of the magnetic moment is not
-            diagonalized and the states are not projected onto a subspace:
-            the dimension of the model IS the dimension of the basis;
-          - the quantization axis is the axis along which the states of the
-            file are labelled by M, and not the principal magnetic axis of
-            the ground doublet. The two are usually the same axis for a
-            system of one site, as Kuiva labels the states of a site along
-            its own principal magnetic axis, but for a system of several
-            sites the ground doublet of the coupled system is a property of
-            the whole system and says nothing about how the states of the
-            individual sites were labelled. The axis of the file is the one
-            the basis states refer to and is therefore the one the operators
-            are quantized along.
+          - resolves the cases the moment cannot: sites with identical G
+            tensors, exactly axial sites and competing maxima of the
+            linearity functional (site_information='resolve', the default;
+            see PseudoSpinMapping for 'factorization' and 'none');
+          - orders the sites as the file does and labels them with the
+            labels of the file, so that the pseudospin of a site is the
+            physical site it says it is;
+          - compares the time-reversal operator of the file with the one of
+            the pseudospin basis, which tells a non-Kramers pseudo-doublet
+            from a Kramers doublet.
 
-        The Cartesian components of the magnetic moment are rotated from the
-        frame of the file into the frame whose z axis is that quantization
-        axis; the Hamiltonian is a scalar under this rotation and is used as
-        it stands. A file whose sites are labelled along different axes has
-        no such frame and is refused: decomposing it would mix tensors
-        written in different quantization frames, and the result would be
-        silently wrong. Kuiva can write the model with a common axis
-        (common_axis=..., rotate_frame=True) when this happens.
-
-        The phases of the states of the file are arbitrary, as Kuiva
-        canonicalizes none of them, so the phase correction and the check of
-        the behavior under time reversal are applied exactly as they are for
-        a system built by the constructor.
+        The common frame is chosen as in from_operator_matrices: by default
+        the principal magnetic axis frame of the ground doublet of the whole
+        system.
 
         Arguments
         ---------
@@ -2916,11 +2880,29 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
 
         Optional arguments
         ------------------
+        site_information : str
+            How much the site factorization of the file decides: 'resolve',
+            'factorization' or 'none' (see PseudoSpinMapping). Default is
+            'resolve', the robust choice.
+        R : array of real64 or None
+            A proper rotation from the input frame to the common frame of
+            the system (see from_operator_matrices). Default is None.
+        quantization_site : int or None
+            The site whose principal magnetic axes define the common frame
+            (see from_operator_matrices). Default is None.
+        precision : float or None
+            The relative accuracy of the moment matrices for the mapping.
+            Default is None, in which case the precision measured by Kuiva
+            (the deviation of the moment from time-oddness) is used, but not
+            below 1.0e-12.
+        n_starts : int
+            The number of random starting points of the variational mapping.
+            Default is 40.
         include_bohr_magneton : boolean
             Whether the magnetic moment operators read from the file are
             multiplied by the Bohr magneton of the unit system (so that they
-            are in units of energy per tesla, which is the convention used
-            by the property classes of the library). Default is True.
+            are in units of energy per tesla, which is the convention of the
+            class). Default is True.
         print_output : boolean
             Whether to print output. The default is False.
         """
@@ -2928,45 +2910,13 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
 
         calculation = kuiva.KuivaPseudospinFile(filename,units)
 
-        basis = calculation.pseudospin_basis()
+        if precision is None:
+            precision = 1.0e-12
+            if calculation.moment_precision is not None:
+                precision = max(precision,calculation.moment_precision)
 
-        # The axis the states of the file are labelled by M along, which is
-        # the axis the pseudospin of the system is quantized along.
-        axis = calculation.common_axis()
-
-        if axis is None:
-            instance = cls.__new__(cls)
-            instance.__error("The sites of the file " + filename + " are labelled\n"
-                             "along different axes, so the model has no single "
-                             "quantization\naxis and cannot be decomposed into "
-                             "pseudospin tensors: the tensors\nof the sites would be "
-                             "written in different coordinate frames.\nAsk Kuiva for a "
-                             "model written with a common axis (the arguments\n"
-                             "common_axis=... and rotate_frame=True).")
-
-        rotation_matrix = cls.__quantization_frame_rotation(axis)
-
-        # The operator matrices over the pseudospin product basis, with the
-        # ground state of the Hamiltonian at zero and the Cartesian
-        # components of the magnetic moment rotated into the frame of the
-        # quantization axis. The Hamiltonian is a scalar in the Cartesian
-        # indices and is not affected by the rotation.
-        pseudospin_hamiltonian_matrix = calculation.hamiltonian()
-        moment_matrix_list = calculation.magnetic_moment(
-                                 include_bohr_magneton=include_bohr_magneton)
-
-        pseudospin_magnetic_moment_matrix = list(
-            fu.matrix_utils.rotate_vector_operator_matrix(moment_matrix_list,
-                                                          rotation_matrix))
-
-        # The ab initio operators in the basis of the eigenstates of the
-        # Hamiltonian, which is the form the class documents its hamiltonian
-        # and magnetic_moment attributes in. The transformation into that
-        # basis is the unitary of the file (its columns are the ab initio
-        # states over the product basis) and is not constructed here. The
-        # moment matrices are stored in the frame of the file, as the R
-        # attribute is the rotation that was applied to them.
-        unitary = calculation.unitary()
+        if print_output:
+            print(calculation)
 
         hamiltonian = pseudospin_operators\
                       .GeneralOperatorMatrix(np.diag(calculation.relative_energies()
@@ -2975,58 +2925,22 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
                                              translate_eigenvalues=True)
         magnetic_moment = pseudospin_operators\
                           .GeneralVectorOperatorMatrix(
-                              [fu.matrix_utils.basis_transformation(unitary,matrix,0)
-                               for matrix in moment_matrix_list],
-                              diagonalize_operator_matrix=True,
-                              translate_eigenvalues=False)
+                              calculation.magnetic_moment(include_bohr_magneton=include_bohr_magneton))
 
-        # The construction of the pseudospin operators of the class
-        # constructor is replaced by the data of the file, so the instance is
-        # built directly and only the steps that still apply are run on it.
-        system = cls.__new__(cls)
+        system = cls.from_operator_matrices(
+            hamiltonian,magnetic_moment,units,
+            pseudospin=list(calculation.pseudospin_list),
+            R=R,
+            quantization_site=quantization_site,
+            precision=precision,
+            n_starts=n_starts,
+            site_factorization=calculation.site_factorization(
+                include_bohr_magneton=include_bohr_magneton),
+            site_information=site_information,
+            time_reversal_matrix=calculation.time_reversal_matrix(),
+            print_output=print_output)
 
-        system.hamiltonian     = hamiltonian
-        system.magnetic_moment = magnetic_moment
-        system.basis           = basis
-        system.units           = units
-        system.print_output    = print_output
-
-        system.n_basis      = basis.n_basis
-        system.n_full_basis = calculation.n_basis
-
-        system.kramers_system = cls.kramers_system_from_basis(basis)
-
-        system.R            = rotation_matrix
-        system.tensor_frame = 'quantization axis frame'
-
-        # The states of the file are in the order of PseudoSpinBasis, which
-        # the reader checks, so no reordering is applied, and the mapping
-        # onto the pseudospin basis is the one of the file.
-        system.reorder_list   = list(range(0,basis.n_basis))
-        system.mapping        = None
-        system.mapping_method = 'kuiva file'
-
-        # The rotation from the ab initio input frame to the frame of the
-        # pseudospin operators: first the rotation the file records from the
-        # input frame into the frame of its own components, then the rotation
-        # from that frame into the frame of the quantization axis.
-        system.input_frame_rotation = tensors.Rotation(
-            np.dot(rotation_matrix,calculation.frame_rotation))
-
-        system.pseudospin_hamiltonian_matrix     = pseudospin_hamiltonian_matrix
-        system.pseudospin_magnetic_moment_matrix = pseudospin_magnetic_moment_matrix
-
-        if print_output:
-            print(calculation)
-            print("    The pseudospin is quantized along the axis the states of the")
-            print("    file are labelled along, which is in the input frame of the")
-            print("    calculation the axis")
-            print()
-            print("      ({0:12.8f},{1:12.8f},{2:12.8f}).".format(
-                *system.quantization_axis()))
-            print()
-
-        system.__correct_and_check_phases()
+        system.kuiva_file = calculation
 
         return system
 
@@ -3057,7 +2971,8 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
         middle basis state.
 
         The class methods are tested with synthetic SINGLE_ANISO datafiles
-        and Kuiva pseudospin files, and the mapping from the algebra of the
+        and a synthetic Kuiva pseudospin file (whose site factorization is
+        given to the mapping), and the mapping from the algebra of the
         magnetic moment (from_operator_matrices, from_aniso_data) is tested
         on the two-site system, whose operators it must reproduce exactly,
         on the determination of the pseudospin structure from the number of
@@ -3919,44 +3834,48 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
                               atol=1.0e-6))
 
             # --------------------------------------------------------------
-            # The from_kuiva_data class method, tested with synthetic Kuiva
-            # pseudospin files. Everything the constructor determines for
-            # itself comes from the file here: the basis, the transformation
-            # into it and the quantization axis. The phases of the basis
-            # states of every file are scrambled with random phase factors,
-            # as a Kuiva file canonicalizes none of them, so that the phase
-            # correction and the check of time reversal are exercised.
+            # The from_kuiva_data class method, tested with a synthetic Kuiva
+            # file of the two-site system of the constructor test: the
+            # states are the eigenstates of its Hamiltonian, and the file
+            # carries their factorization over the two sites in random
+            # local bases, the local moments and the time reversal, as a
+            # Kuiva calculation would write them.
             # --------------------------------------------------------------
-            def kuiva_file_content(hamiltonian_matrix,moment_list,
-                                   pseudospin_list,axis,
-                                   frame_rotation=np.identity(3)):
-                """Synthetic Kuiva pseudospin file of the system given by its
-                Hamiltonian (in the energy unit of the tests) and by its
-                magnetic moment matrices (in units of the Bohr magneton),
-                both written over the pseudospin product basis of the
-                pseudospins given as an argument. The states of every site
-                are labelled along the axis given as an argument, and the
-                file records the given rotation from the ab initio input
-                frame into the frame of its own components. The phases of
-                the basis states are scrambled."""
-                file_basis = pseudospin_operators.PseudoSpinBasis(pseudospin_list)
-                dimension  = file_basis.n_basis
+            two_site_moment_list = []
+            for alpha in range(0,3):
+                two_site_moment_list.append(
+                    -(g*np.kron(spin_matrix_list[alpha],radical_identity)
+                      + g_radical*np.kron(ion_identity,radical_matrix_list[alpha])))
 
-                phase_matrix = np.diag(np.exp(2.0j*np.pi*rng.random(dimension)))
+            def random_unitary(n):
+                Z = rng.standard_normal((n,n)) + 1j*rng.standard_normal((n,n))
+                Q, R_q = np.linalg.qr(Z)
+                return Q*(np.diag(R_q)/np.abs(np.diag(R_q)))
 
-                scrambled_hamiltonian = np.dot(phase_matrix.conj().T,
-                                               np.dot(hamiltonian_matrix/hartree,
-                                                      phase_matrix))
-                scrambled_moment_list = [np.dot(phase_matrix.conj().T,
-                                                np.dot(matrix,phase_matrix))
-                                         for matrix in moment_list]
+            def kuiva_file_content(hamiltonian_matrix, moment_list, local_moment_list,
+                                   pseudospin_list, labels):
+                """Synthetic Kuiva pseudospin file (format 2) of the system
+                given by its Hamiltonian (in the energy unit of the tests)
+                and its moment (in units of the Bohr magneton) over the
+                product basis of the given pseudospins, with the local
+                moments of the sites over their local bases."""
+                product_basis = pseudospin_operators.PseudoSpinBasis(pseudospin_list)
+                dims = [p + 1 for p in pseudospin_list]
+                energy_list, states = np.linalg.eigh(hamiltonian_matrix/hartree)
+                states = np.dot(states,np.diag(np.exp(2.0j*np.pi*rng.random(len(energy_list)))))
 
-                energy_list, state_matrix = np.linalg.eigh(scrambled_hamiltonian)
+                V_list = [random_unitary(d) for d in dims]
+                V = np.array([[1.0 + 0.0j]])
+                for V_A in V_list:
+                    V = np.kron(V,V_A)
+                F = np.dot(states.conj().T,V)
+                mu_states = [np.dot(states.conj().T,np.dot(m,states)) for m in moment_list]
+                tau = product_basis.unitary_part_of_time_reversal_operator()
+                theta = np.dot(states.conj().T,np.dot(tau,np.conj(states)))
 
                 def matrix_block(tag,matrix):
                     block_str  = "[" + tag + "]\n"
-                    block_str += "shape  {0} {1}\n".format(matrix.shape[0],
-                                                           matrix.shape[1])
+                    block_str += "shape  {0} {1}\n".format(matrix.shape[0],matrix.shape[1])
                     block_str += "unit   arbitrary\n"
                     for i in range(0,matrix.shape[0]):
                         for j in range(0,matrix.shape[1]):
@@ -3966,204 +3885,60 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
                     return block_str
 
                 content  = "[HEADER]\n"
-                content += "format          KUIVA_PSEUDOSPIN\n"
-                content += "format_version  1\n"
-                content += "n_sites         {0}\n".format(file_basis.n_sites)
-                content += "model_dim       {0}\n".format(dimension)
-                content += "energy_unit     Eh\n"
-                content += "moment_unit     mu_B\n"
-                content += "energy_shift    +0.0000000000000000e+00\n"
-                content += "basis_order     site 0 slowest; within a site M ascending\n"
-                content += "frame           input frame\n"
+                content += "format                KUIVA_PSEUDOSPIN\n"
+                content += "format_version        2\n"
+                content += "route                 ci\n"
+                content += "n_sites               {0}\n".format(len(dims))
+                content += "n_states              {0}\n".format(product_basis.n_basis)
+                content += "energy_unit           Eh\n"
+                content += "moment_unit           mu_B\n"
+                content += "energy_shift          +0.0000000000000000e+00\n"
+                content += "factorization         approximate\n"
+                content += "factorization_weight  1.0\n"
+                content += "moment_precision      1.0e-13\n"
+                content += "boundary_gap_cm       none\n"
                 content += "[END]\n\n"
                 content += "[PROVENANCE]\n{\"code\": \"kuiva\"}\n[END]\n\n"
-                content += "[FRAME]\n"
-                for row in np.array(frame_rotation, dtype=np.float64):
-                    content += "  {0:+.14f} {1:+.14f} {2:+.14f}\n".format(*row)
-                content += "[END]\n\n"
                 content += "[SITES]\n"
-                for site in range(0,file_basis.n_sites):
-                    content += ("{0:6d} {1:4d} {2:4d}"
-                                " {3:+.10f} {4:+.10f} {5:+.10f}"
-                                "  principal_magnetic_axis | 1 | 0\n").format(
-                                    site,pseudospin_list[site],
-                                    pseudospin_list[site] + 1,*axis)
-                content += "[END]\n\n"
-                content += "[BASIS]\n"
-                for i in range(0,dimension):
-                    content += "{0:6d}  ".format(i)
-                    content += " ".join("{0:+d}".format(file_basis
-                                                        .basis_state_list[i][site][1])
-                                        for site in range(0,file_basis.n_sites))
-                    content += "\n"
+                for A, d in enumerate(dims):
+                    content += "{0:5d} {1:4d}    ? {2:>4s} 1.0 inf 1.0 | {3} | {4}\n".format(
+                        A,d,"yes" if d % 2 == 0 else "no",labels[A],A)
                 content += "[END]\n\n"
                 content += "[ENERGIES]\n"
                 for i, value in enumerate(energy_list):
                     content += "{0:6d}  {1:+.16e}  {2:+.8e}\n".format(
                         i,value,(value - energy_list[0])*hartree)
                 content += "[END]\n\n"
-                content += matrix_block('MATRIX H',scrambled_hamiltonian)
-                content += matrix_block('MATRIX mu_x',scrambled_moment_list[0])
-                content += matrix_block('MATRIX mu_y',scrambled_moment_list[1])
-                content += matrix_block('MATRIX mu_z',scrambled_moment_list[2])
-                content += matrix_block('MATRIX U',state_matrix)
-
+                content += matrix_block('MATRIX H',np.diag(energy_list).astype(np.complex128))
+                for a, tag in enumerate(('mu_x','mu_y','mu_z')):
+                    content += matrix_block('MATRIX ' + tag,mu_states[a])
+                content += matrix_block('MATRIX F',F)
+                content += matrix_block('MATRIX theta',theta)
+                for A, V_A in enumerate(V_list):
+                    for a, tag in enumerate(('mu_x','mu_y','mu_z')):
+                        content += matrix_block('SITE_MATRIX {0} {1}'.format(A,tag),
+                                                np.dot(V_A.conj().T,
+                                                       np.dot(local_moment_list[A][a],V_A)))
                 return content
-
-            # A single S = 3/2 site with the rhombic zero-field splitting
-            # D*S_z^2 + E*(S_x^2 - S_y^2), the states labelled along the z
-            # axis of the file, which is the frame of the ab initio
-            # calculation as well.
-            kuiva_hamiltonian_matrix = D*np.dot(Sz,Sz) \
-                                       + E*(np.dot(Sx,Sx) - np.dot(Sy,Sy))
-            kuiva_moment_list = [-g*Sx,-g*Sy,-g*Sz]
-
-            filename_kuiva = os.path.join(tmp_dir,'single_site.psd')
-            with open(filename_kuiva,'w') as f:
-                f.write(kuiva_file_content(kuiva_hamiltonian_matrix,
-                                           kuiva_moment_list,[3],
-                                           [0.0,0.0,1.0]))
-
-            kuiva_system = cls.from_kuiva_data(filename_kuiva,tmp_units)
-
-            check('from_kuiva_data takes the basis from the file',
-                  kuiva_system.basis.pseudospin_list == [3]
-                  and kuiva_system.basis.n_basis == 4
-                  and kuiva_system.n_basis == 4
-                  and kuiva_system.n_full_basis == 4)
-            check('from_kuiva_data does not reorder the states of the file',
-                  kuiva_system.reorder_list == [0,1,2,3])
-            check('from_kuiva_data tensors carry the quantization frame label',
-                  kuiva_system.tensor_frame == 'quantization axis frame'
-                  and kuiva_system.hamiltonian_tensor().frame
-                      == 'quantization axis frame')
-            check('from_kuiva_data quantizes along the axis of the file',
-                  np.allclose(kuiva_system.quantization_axis(),[0.0,0.0,1.0],
-                              atol=1.0e-10))
-            check('from_kuiva_data reproduces the spectrum of the file',
-                  np.allclose(np.linalg.eigvalsh(kuiva_system
-                                                 .pseudospin_hamiltonian_matrix),
-                              [0.0,0.0,gap,gap]))
-
-            # The phases of the basis states of the file are arbitrary and
-            # must be corrected: the pseudospin Hamiltonian is then even
-            # under time reversal, its ITO decomposition has no odd ranks,
-            # and the matrix itself reproduces the input Hamiltonian up to
-            # the constant shift of the eigenvalues.
-            U = kuiva_system.basis.unitary_part_of_time_reversal_operator()
-            H_ps = kuiva_system.pseudospin_hamiltonian_matrix
-            check('from_kuiva_data corrects the phases of the basis states',
-                  np.allclose(np.dot(U,np.dot(H_ps.conj(),U.T)),H_ps,atol=1.0e-8))
-
-            kuiva_tensor = kuiva_system.hamiltonian_tensor()
-            odd_rank_maximum = max(abs(parameter)
-                                   for rank,parameter in zip(kuiva_tensor.rank_list,
-                                                             kuiva_tensor.parameter_list)
-                                   if (rank[0]//2) % 2 == 1)
-            check('no odd ranks in the Hamiltonian tensor of a Kuiva system',
-                  odd_rank_maximum < 1.0e-8)
-
-            shift = (np.trace(H_ps).real
-                     - np.trace(kuiva_hamiltonian_matrix).real)/4.0
-            check('from_kuiva_data reproduces the input Hamiltonian matrix',
-                  np.allclose(H_ps - shift*np.identity(4),
-                              kuiva_hamiltonian_matrix,atol=1.0e-8))
-
-            # The magnetic moment of the file is in units of the Bohr
-            # magneton and the Bohr magneton is multiplied in by default.
-            plain_system = cls.from_kuiva_data(filename_kuiva,tmp_units,
-                                               include_bohr_magneton=False)
-            check('from_kuiva_data includes the Bohr magneton by default',
-                  np.allclose(kuiva_system.pseudospin_magnetic_moment_matrix[2],
-                              tmp_units.mu_B
-                              *plain_system.pseudospin_magnetic_moment_matrix[2]))
-
-            # The same physics read from a Kuiva file and projected by the
-            # constructor itself must give the same ground doublet: the
-            # system built at the beginning of these tests carries the same
-            # zero-field splitting and the same magnetic moment, quantized
-            # along the same axis.
-            check('from_kuiva_data ground doublet matches the projected system',
-                  np.allclose(np.sort(np.abs(kuiva_system.pseudospin_doublet((0,1))
-                                             .g_tensor.eigenvalues)),
-                              np.sort(np.abs(system.pseudospin_doublet((0,1))
-                                             .g_tensor.eigenvalues)),
-                              atol=1.0e-6))
-
-            # The same system with the states labelled along a tilted axis
-            # and the Cartesian components of the magnetic moment written in
-            # the frame of the file, i.e. the case a real calculation of a
-            # molecule of no symmetry produces. The zero-field splitting is
-            # purely axial here, as the phase correction fixes the
-            # transverse axes only up to a rotation about the quantization
-            # axis, under which the rhombic term is not invariant.
-            axial_hamiltonian_matrix = D*np.dot(Sz,Sz)
-            tilted_moment_list = []
-            for alpha in range(0,3):
-                tilted_moment_list.append(sum(tilt_rotation[alpha][beta]
-                                              *kuiva_moment_list[beta]
-                                              for beta in range(0,3)))
-
-            filename_tilted = os.path.join(tmp_dir,'tilted.psd')
-            with open(filename_tilted,'w') as f:
-                f.write(kuiva_file_content(axial_hamiltonian_matrix,
-                                           tilted_moment_list,[3],tilt_axis))
-
-            tilted_system = cls.from_kuiva_data(filename_tilted,tmp_units)
-            tilted_tensor = tilted_system.hamiltonian_tensor()
-            tilted_tensor.purge_ranks()
-
-            check('from_kuiva_data follows a tilted labelling axis',
-                  np.allclose(tilted_system.quantization_axis(),tilt_axis,
-                              atol=1.0e-8))
-            check('from_kuiva_data recovers the axial ZFS of a tilted system',
-                  ([4,0] in tilted_tensor.rank_list)
-                  and abs(tilted_tensor.parameter_list[tilted_tensor.rank_list
-                                                       .index([4,0])] - D) < 1.0e-8)
-
-            # A file written in a frame of its own: the states are labelled
-            # along the z axis of the file, but the file records a rotation
-            # from the ab initio input frame into its frame. The quantization
-            # axis must then be reported in the input frame, i.e. as the
-            # tilted axis again.
-            filename_rotated = os.path.join(tmp_dir,'rotated_frame.psd')
-            with open(filename_rotated,'w') as f:
-                f.write(kuiva_file_content(axial_hamiltonian_matrix,
-                                           kuiva_moment_list,[3],[0.0,0.0,1.0],
-                                           frame_rotation=tilt_rotation.T))
-
-            rotated_system = cls.from_kuiva_data(filename_rotated,tmp_units)
-
-            check('from_kuiva_data composes the frame rotation of the file',
-                  np.allclose(rotated_system.quantization_axis(),tilt_axis,
-                              atol=1.0e-8))
-            check('the frame of the file does not change the tensors',
-                  np.allclose(rotated_system.pseudospin_hamiltonian_matrix,
-                              tilted_system.pseudospin_hamiltonian_matrix,
-                              atol=1.0e-8))
-
-            # A genuine two-site file: the S = 3/2 ion exchange-coupled to
-            # the S = 1/2 radical of the two-site test above. The product
-            # basis of the file is the coupled basis, which exercises the
-            # time-reversal-based phase correction of the second half of the
-            # basis on data that come from a file.
-            two_site_moment_list = []
-            for alpha in range(0,3):
-                two_site_moment_list.append(
-                    -(g*np.kron(spin_matrix_list[alpha],radical_identity)
-                      + g_radical*np.kron(ion_identity,radical_matrix_list[alpha])))
 
             filename_two_site = os.path.join(tmp_dir,'two_site.psd')
             with open(filename_two_site,'w') as f:
-                f.write(kuiva_file_content(two_site_hamiltonian_matrix,
-                                           two_site_moment_list,pseudospin_list,
-                                           [0.0,0.0,1.0]))
+                f.write(kuiva_file_content(two_site_hamiltonian_matrix,two_site_moment_list,
+                                           [[-g*s for s in spin_matrix_list],
+                                            [-g_radical*s for s in radical_matrix_list]],
+                                           pseudospin_list,['Ln','rad']))
 
-            two_site_kuiva = cls.from_kuiva_data(filename_two_site,tmp_units)
+            two_site_kuiva = cls.from_kuiva_data(filename_two_site,tmp_units,R=np.identity(3),
+                                                 n_starts=4)
 
-            check('from_kuiva_data takes a multi-site basis from the file',
+            check('from_kuiva_data maps with the site factorization',
+                  two_site_kuiva.mapping_method == 'moment algebra with site factorization'
+                  and two_site_kuiva.mapping.site_label_list == ['Ln','rad'])
+            check('from_kuiva_data keeps the site order of the file',
                   two_site_kuiva.basis.pseudospin_list == pseudospin_list
-                  and two_site_kuiva.basis.n_sites == 2)
+                  and min(two_site_kuiva.mapping.site_locality_list) > 1.0 - 1.0e-8)
+            check('from_kuiva_data: standard time reversal of the basis',
+                  two_site_kuiva.mapping.time_reversal_operator_deviation < 1.0e-8)
 
             H_ps = two_site_kuiva.pseudospin_hamiltonian_matrix
             U = two_site_kuiva.basis.unitary_part_of_time_reversal_operator()
@@ -4185,6 +3960,13 @@ class AbInitioElectronExchangeSystem(PseudoSpinSystem):
                     exchange_ok = False
             check('isotropic exchange parameters recovered from a Kuiva file',
                   exchange_ok)
+
+            plain_kuiva = cls.from_kuiva_data(filename_two_site,tmp_units,R=np.identity(3),
+                                              n_starts=2,include_bohr_magneton=False)
+            check('from_kuiva_data includes the Bohr magneton by default',
+                  np.allclose(two_site_kuiva.pseudospin_magnetic_moment_matrix[2],
+                              tmp_units.mu_B*plain_kuiva.pseudospin_magnetic_moment_matrix[2],
+                              atol=1.0e-7))
 
             # --------------------------------------------------------------
             # The mapping from the Lie algebra of the magnetic moment: the

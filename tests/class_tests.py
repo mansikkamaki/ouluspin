@@ -63,6 +63,7 @@ def main():
         pseudospin_operators.GeneralOperatorMatrix,
         pseudospin_operators.GeneralVectorOperatorMatrix,
         pseudospin_mapping.PseudoSpinMapping,
+        pseudospin_mapping.SiteFactorization,
         integration.SimpleGrid,
         integration.LebedevLaikovGrid,
         integration.ZCWGrid,

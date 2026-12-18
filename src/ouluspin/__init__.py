@@ -44,7 +44,7 @@ the compiled extension; an informative error is raised only when a routine
 that needs it is actually called.
 """
 
-__version__ = "2.0.0"
+__version__ = "3.0.0"
 
 from ouluspin import units
 from ouluspin import result_table
@@ -74,7 +74,7 @@ from ouluspin.pseudospin_operators import (
     GeneralOperatorMatrix,
     GeneralVectorOperatorMatrix,
 )
-from ouluspin.pseudospin_mapping import PseudoSpinMapping
+from ouluspin.pseudospin_mapping import PseudoSpinMapping, SiteFactorization
 from ouluspin.properties import (
     IsothermalStaticMagnetization,
     StaticMagneticSusceptibility,
@@ -129,6 +129,7 @@ __all__ = [
     "GeneralVectorOperatorMatrix",
     # Pseudospin mapping.
     "PseudoSpinMapping",
+    "SiteFactorization",
     # Properties.
     "IsothermalStaticMagnetization",
     "StaticMagneticSusceptibility",
